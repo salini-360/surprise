@@ -1042,9 +1042,8 @@ function addJourneyButton(number){
 window.addEventListener("message",event=>{
   if(event.data&&event.data.type==="ARUL_DOOR9_DIARY_COMPLETE"){
     door9DiaryComplete=true;
-    // The diary itself signals the completed final door. Mark Door 9 and
-    // return to the hallway automatically, so its parent button can't trap him.
-    for(let doorNo=1;doorNo<=9;doorNo++) completedDoors.add(doorNo);
+    // The diary itself signals completion of the final door only.
+    completedDoors.add(9);
     updateExitVisibility();
     const btn=document.querySelector('.journey-continue[data-door="9"]');
     if(btn){btn.disabled=false;btn.textContent="CONTINUE THE JOURNEY";}
@@ -1103,17 +1102,26 @@ function localDateKey(){
   return `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}-${String(now.getDate()).padStart(2,"0")}`;
 }
 function doorIsUnlocked(number){
-  return localDateKey() >= DOOR_UNLOCK_DATES[number];
+  // Doors open in a strict sequence: the next door becomes available only
+  // after the previous door's surprise is revealed and Continue is tapped.
+  if(localDateKey() < DOOR_UNLOCK_DATES[number]) return false;
+  if(number > 1 && !completedDoors.has(number - 1)) return false;
+  return true;
 }
 function updateDoorDateLocks(){
   document.querySelectorAll("#doors .door-wrap").forEach((door,index)=>{
     const number=index+1;
-    const locked=!doorIsUnlocked(number);
+    const dateReady=localDateKey() >= DOOR_UNLOCK_DATES[number];
+    const previousDone=number===1 || completedDoors.has(number-1);
+    const locked=!(dateReady && previousDone);
     door.classList.toggle("date-locked",locked);
     const label=door.querySelector(".door-date-lock small");
-    if(label)label.textContent=`OPENS ${DOOR_UNLOCK_LABELS[number]}`;
+    if(label){
+      label.textContent=!dateReady ? `OPENS ${DOOR_UNLOCK_LABELS[number]}`
+        : (!previousDone ? `FINISH DOOR ${number-1} FIRST` : "");
+    }
     door.setAttribute("aria-label",locked
-      ? `Door ${number}, locked until ${DOOR_UNLOCK_LABELS[number]}`
+      ? (!dateReady ? `Door ${number}, locked until ${DOOR_UNLOCK_LABELS[number]}` : `Door ${number}, finish Door ${number-1} first`)
       : `Open door ${number}`);
   });
 }
@@ -1139,8 +1147,10 @@ function showDoorLockedPopup(number){
     4:"December 19, 2026",5:"December 19, 2026",6:"December 19, 2026",
     7:"December 20, 2026",8:"December 20, 2026",9:"December 20, 2026"
   };
-  document.getElementById("lockedPopupMessage").textContent=
-    `Your surprise is waiting! This door will open on ${dates[number]}. Please come back then.`;
+  const dateReady=localDateKey() >= DOOR_UNLOCK_DATES[number];
+  document.getElementById("lockedPopupMessage").textContent= !dateReady
+    ? `Your surprise is waiting! This door will open on ${dates[number]}. Please come back then.`
+    : `Complete Door ${number-1} and tap CONTINUE THE JOURNEY to unlock this door.`;
   popup.classList.add("show");
 }
 function closeDoorLockedPopup(){
