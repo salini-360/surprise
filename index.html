@@ -949,8 +949,29 @@ ${pages}
 
 <script>
 
-const completedDoors=new Set();
-let door9DiaryComplete=false;
+const JOURNEY_STORAGE_KEY="arul_9doors_journey_progress_v1";
+function loadJourneyProgress(){
+  try{
+    const saved=JSON.parse(localStorage.getItem(JOURNEY_STORAGE_KEY)||"{}");
+    return saved && typeof saved==="object" ? saved : {};
+  }catch(error){ return {}; }
+}
+const savedJourneyProgress=loadJourneyProgress();
+const completedDoors=new Set(Array.isArray(savedJourneyProgress.completedDoors)
+  ? savedJourneyProgress.completedDoors.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=9) : []);
+const openedDoors=new Set(Array.isArray(savedJourneyProgress.openedDoors)
+  ? savedJourneyProgress.openedDoors.map(Number).filter(n=>Number.isInteger(n)&&n>=1&&n<=9) : []);
+let door9DiaryComplete=!!savedJourneyProgress.door9DiaryComplete;
+function saveJourneyProgress(){
+  try{
+    localStorage.setItem(JOURNEY_STORAGE_KEY,JSON.stringify({
+      journeyStarted:true,
+      openedDoors:[...openedDoors],
+      completedDoors:[...completedDoors],
+      door9DiaryComplete
+    }));
+  }catch(error){ /* Keep the current session working if storage is unavailable. */ }
+}
 function updateExitVisibility(){
   const exit=document.getElementById("exitJourney");
   // Door 9 is the final checkpoint. Once its diary is completed, reveal EXIT
@@ -963,6 +984,7 @@ function updateExitVisibility(){
 }
 function startBirthdayJourney(){
   updateDoorDateLocks();
+  saveJourneyProgress();
   const welcome=document.getElementById("welcomeCard");
   const main=document.getElementById("mainPage");
   if(welcome){welcome.style.setProperty("display","none","important");welcome.setAttribute("aria-hidden","true");}
@@ -975,6 +997,7 @@ function startBirthdayJourney(){
       door.className="door-wrap";
       door.innerHTML=`<div class="door-frame"><div class="door-leaf"><div class="door-panel top"></div><div class="door-panel bottom"></div><div class="door-number">${String(n).padStart(2,"0")}</div><div class="door-handle"></div><div class="door-date-lock"><span>🔒</span><small></small></div></div></div><div class="door-floor"></div>`;
       if(typeof openDoor==="function")door.addEventListener("click",()=>openDoor(n,door));
+      if(openedDoors.has(n))door.classList.add("open");
       grid.appendChild(door);
     }
   }
@@ -994,6 +1017,7 @@ function addJourneyButton(number){
   btn.style.display="none";
   btn.addEventListener("click",()=>{
     completedDoors.add(Number(number));
+    saveJourneyProgress();
     updateExitVisibility();
     returnHall();
     updateExitVisibility();
@@ -1044,6 +1068,7 @@ window.addEventListener("message",event=>{
     door9DiaryComplete=true;
     // The diary itself signals completion of the final door only.
     completedDoors.add(9);
+    saveJourneyProgress();
     updateExitVisibility();
     const btn=document.querySelector('.journey-continue[data-door="9"]');
     if(btn){btn.disabled=false;btn.textContent="CONTINUE THE JOURNEY";}
@@ -1126,6 +1151,17 @@ function updateDoorDateLocks(){
   });
 }
 updateDoorDateLocks();
+document.querySelectorAll("#doors .door-wrap").forEach((door,index)=>{
+  if(openedDoors.has(index+1))door.classList.add("open");
+});
+if(savedJourneyProgress.journeyStarted){
+  const welcome=document.getElementById("welcomeCard");
+  const main=document.getElementById("mainPage");
+  if(welcome){welcome.style.setProperty("display","none","important");welcome.setAttribute("aria-hidden","true");}
+  if(main){main.style.setProperty("display","block","important");main.removeAttribute("aria-hidden");}
+  updateDoorDateLocks();
+  updateExitVisibility();
+}
 function showDoorLockedPopup(number){
   let popup=document.getElementById("doorLockedPopup");
   if(!popup){
@@ -1167,7 +1203,9 @@ function openDoor(number,element){
   if(document.getElementById("insideScreen").classList.contains("active"))return;
 
   activeDoorElement=element;
+  openedDoors.add(Number(number));
   element.classList.add("open");
+  saveJourneyProgress();
 
   setTimeout(()=>{
     const insideContent=document.querySelector(".inside-content");
@@ -4089,8 +4127,10 @@ function returnHall(){
 
   screen.classList.remove("active","door-one-screen");
 
-  document.querySelectorAll(".door-wrap").forEach(door=>{
-    door.classList.remove("open");
+  // Keep every door physically open after it has been visited. Returning to
+  // the hallway must not close doors that Arul has already opened.
+  document.querySelectorAll("#doors .door-wrap").forEach((door,index)=>{
+    door.classList.toggle("open",openedDoors.has(index+1));
   });
 
   const insideContent=document.querySelector(".inside-content");
@@ -4113,10 +4153,7 @@ function returnHall(){
     cupPopup.remove();
   }
 
-  if(activeDoorElement){
-    activeDoorElement.classList.remove("open");
-  }
-
+  // Do not remove the open class here: opened doors stay open in the hallway.
   activeDoorElement=null;
   updateExitVisibility();
 }
